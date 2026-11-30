@@ -1,61 +1,29 @@
 plugins {
-    // see https://fabricmc.net/develop/ for new versions
     // see https://projects.neoforged.net/neoforged/moddevgradle for new versions
     id 'net.neoforged.moddev' version '2.0.123' apply false
     id 'org.spongepowered.mixin' version '0.7-SNAPSHOT' apply false
 }
 
+// Single universal build: one NeoForge jar whose ONNX Runtime backend is picked at
+// first launch (CUDA when an NVIDIA driver is present, DirectML on Windows, CPU elsewhere).
 ext {
     terrainDiffusionLoaderProjects = ['neoforge']
     terrainDiffusionLoaderDisplayNames = [
             neoforge: 'NeoForge'
     ]
-    terrainDiffusionBuildVariants = [
-            windows: [taskSuffix: 'Windows', propertyName: 'useDml', legacyTaskSuffix: 'Dml', displayName: 'Windows', runtimeName: 'DirectML'],
-            cuda   : [taskSuffix: 'Cuda', propertyName: 'useCuda', displayName: 'CUDA', runtimeName: 'CUDA'],
-            cpu    : [taskSuffix: 'Cpu', propertyName: 'useCpu', displayName: 'CPU', runtimeName: 'CPU/CoreML']
-    ]
     terrainDiffusionOnnxRuntimeVersion = '1.20.0'
-    terrainDiffusionOnnxDmlVersion = '1.0'
-    terrainDiffusionLocalDmlMavenRepo = rootProject.file('.gradle/terrain-diffusion-local-maven')
-
-    terrainDiffusionPrepareLocalDmlMavenArtifact = { ->
-        File sourceJar = rootProject.file('libs/onnxruntime-dml.jar')
-        if (!sourceJar.exists()) {
-            throw new GradleException("Missing DirectML runtime jar: ${sourceJar}. The DML/windows build requires libs/onnxruntime-dml.jar.")
-        }
-
-        def module = [group: 'com.microsoft.onnxruntime', name: 'onnxruntime-dml', version: rootProject.ext.terrainDiffusionOnnxDmlVersion]
-        File moduleDir = new File(rootProject.ext.terrainDiffusionLocalDmlMavenRepo, "${module.group.replace('.', '/')}/${module.name}/${module.version}")
-        File targetJar = new File(moduleDir, "${module.name}-${module.version}.jar")
-        File targetPom = new File(moduleDir, "${module.name}-${module.version}.pom")
-
-        moduleDir.mkdirs()
-        if (!targetJar.exists() || targetJar.length() != sourceJar.length() || targetJar.lastModified() < sourceJar.lastModified()) {
-            targetJar.bytes = sourceJar.bytes
-        }
-        targetPom.text = """<?xml version=\"1.0\" encoding=\"UTF-8\"?>
-<project xmlns=\"http://maven.apache.org/POM/4.0.0\" xmlns:xsi=\"http://www.w3.org/2001/XMLSchema-instance\" xsi:schemaLocation=\"http://maven.apache.org/POM/4.0.0 https://maven.apache.org/xsd/maven-4.0.0.xsd\">
-  <modelVersion>4.0.0</modelVersion>
-  <groupId>${module.group}</groupId>
-  <artifactId>${module.name}</artifactId>
-  <version>${module.version}</version>
-  <name>ONNX Runtime DirectML local bridge</name>
-</project>
-"""
-        return module
-    }
-
     terrainDiffusionSlimApiVersion = '1.20.0'
+    terrainDiffusionLocalMavenRepo = rootProject.file('.gradle/terrain-diffusion-local-maven')
 
+    // The slim Java API (no natives) is the only ONNX Runtime artifact inside the jar.
     terrainDiffusionPrepareSlimOnnxApiMavenArtifact = { ->
         File sourceJar = rootProject.file('libs/onnxruntime-api-' + rootProject.ext.terrainDiffusionSlimApiVersion + '.jar')
         if (!sourceJar.exists()) {
-            throw new GradleException("Missing slim ONNX Runtime API jar: ${sourceJar}. It contains only the ai.onnxruntime Java API classes used at compile time; regenerate it from the Maven onnxruntime jar.")
+            throw new GradleException("Missing slim ONNX Runtime API jar: ${sourceJar}. It contains only the ai.onnxruntime Java API classes; regenerate it from the Maven onnxruntime jar.")
         }
 
         def module = [group: 'com.microsoft.onnxruntime', name: 'onnxruntime-api', version: rootProject.ext.terrainDiffusionSlimApiVersion]
-        File moduleDir = new File(rootProject.ext.terrainDiffusionLocalDmlMavenRepo, "${module.group.replace('.', '/')}/${module.name}/${module.version}")
+        File moduleDir = new File(rootProject.ext.terrainDiffusionLocalMavenRepo, "${module.group.replace('.', '/')}/${module.name}/${module.version}")
         File targetJar = new File(moduleDir, "${module.name}-${module.version}.jar")
         File targetPom = new File(moduleDir, "${module.name}-${module.version}.pom")
 
@@ -75,46 +43,9 @@ ext {
         return module
     }
 
-    terrainDiffusionPropertyEnabled = { Project targetProject, String propertyName ->
-        def value = targetProject.findProperty(propertyName) ?: rootProject.findProperty(propertyName)
-        return value?.toString()?.equalsIgnoreCase('true') ?: false
-    }
-
-    terrainDiffusionBuildVariant = { Project targetProject ->
-        boolean useCuda = rootProject.ext.terrainDiffusionPropertyEnabled(targetProject, 'useCuda')
-        boolean useDml = rootProject.ext.terrainDiffusionPropertyEnabled(targetProject, 'useDml')
-        boolean useCpu = rootProject.ext.terrainDiffusionPropertyEnabled(targetProject, 'useCpu')
-
-        if ([useCuda, useDml, useCpu].count { it } > 1) {
-            throw new GradleException('Only one of -PuseCuda, -PuseDml, or -PuseCpu may be specified at a time.')
-        }
-        if (useCuda) return 'cuda'
-        if (useCpu) return 'cpu'
-        return 'windows'
-    }
-
-    terrainDiffusionOnnxModule = { String buildVariant ->
-        switch (buildVariant) {
-            case 'cuda':
-                return [group: 'com.microsoft.onnxruntime', name: 'onnxruntime_gpu', version: rootProject.ext.terrainDiffusionOnnxRuntimeVersion]
-            case 'cpu':
-                return [group: 'com.microsoft.onnxruntime', name: 'onnxruntime', version: rootProject.ext.terrainDiffusionOnnxRuntimeVersion]
-            case 'windows':
-                return rootProject.ext.terrainDiffusionPrepareLocalDmlMavenArtifact()
-            default:
-                throw new GradleException("Unknown Terrain Diffusion build variant: ${buildVariant}")
-        }
-    }
-
-    terrainDiffusionOnnxNotation = { String buildVariant ->
-        def module = rootProject.ext.terrainDiffusionOnnxModule(buildVariant)
-        return "${module.group}:${module.name}:${module.version}"
-    }
-
-    terrainDiffusionLocalDmlMavenUrl = { ->
-        rootProject.ext.terrainDiffusionPrepareLocalDmlMavenArtifact()
+    terrainDiffusionLocalMavenUrl = { ->
         rootProject.ext.terrainDiffusionPrepareSlimOnnxApiMavenArtifact()
-        return rootProject.ext.terrainDiffusionLocalDmlMavenRepo
+        return rootProject.ext.terrainDiffusionLocalMavenRepo
     }
 }
 
@@ -127,110 +58,34 @@ def terrainDiffusionGradlewExecutable = providers.provider {
 def terrainDiffusionBuildTaskGroup = 'terrain diffusion'
 
 def terrainDiffusionLoaderTaskPath = { String loaderName -> ":${loaderName}:build" }
-def terrainDiffusionVariantPropertyFlag = { Map variant -> "-P${variant.propertyName}=true" }
-def terrainDiffusionCleanTaskName = { String value -> value.replaceAll(/[^A-Za-z0-9]/, '') }
-
-def terrainDiffusionRegisterBuildExec = { Project ownerProject, String taskName, List<String> gradleTasks, Map variant, String descriptionText ->
-    ownerProject.tasks.register(taskName, Exec) {
-        group = terrainDiffusionBuildTaskGroup
-        description = descriptionText
-        workingDir rootProject.projectDir
-        commandLine(([terrainDiffusionGradlewExecutable.get()] + gradleTasks + [terrainDiffusionVariantPropertyFlag(variant)]) as List<String>)
-    }
-}
-
-def terrainDiffusionRegisterAlias = { Project ownerProject, String aliasName, String targetName, String descriptionText ->
-    ownerProject.tasks.register(aliasName) {
-        group = terrainDiffusionBuildTaskGroup
-        description = descriptionText
-        dependsOn targetName
-    }
-}
-
-rootProject.ext.terrainDiffusionBuildVariants.each { String variantKey, Map variant ->
-    terrainDiffusionRegisterBuildExec(
-            rootProject,
-            "build${variant.taskSuffix}",
-            ['build'],
-            variant,
-            "Builds Fabric and NeoForge ${variant.displayName} jars."
-    )
-
-    if (variant.legacyTaskSuffix && variant.legacyTaskSuffix != variant.taskSuffix) {
-        terrainDiffusionRegisterAlias(
-                rootProject,
-                "build${variant.legacyTaskSuffix}",
-                "build${variant.taskSuffix}",
-                "Compatibility alias for build${variant.taskSuffix}."
-        )
-    }
-}
 
 rootProject.ext.terrainDiffusionLoaderProjects.each { String loaderName ->
-    String loaderDisplayName = rootProject.ext.terrainDiffusionLoaderDisplayNames[loaderName] ?: loaderName.capitalize()
-    String loaderTaskNamePart = terrainDiffusionCleanTaskName(loaderDisplayName)
-    List<String> loaderVariantTaskNames = []
-
-    rootProject.ext.terrainDiffusionBuildVariants.each { String variantKey, Map variant ->
-        String variantTaskName = "build${loaderTaskNamePart}${variant.taskSuffix}"
-        loaderVariantTaskNames << variantTaskName
-
-        terrainDiffusionRegisterBuildExec(
-                rootProject,
-                variantTaskName,
-                [terrainDiffusionLoaderTaskPath(loaderName)],
-                variant,
-                "Builds the ${loaderDisplayName} ${variant.displayName} jar."
-        )
-
-        if (variant.legacyTaskSuffix && variant.legacyTaskSuffix != variant.taskSuffix) {
-            terrainDiffusionRegisterAlias(
-                    rootProject,
-                    "build${loaderTaskNamePart}${variant.legacyTaskSuffix}",
-                    variantTaskName,
-                    "Compatibility alias for ${variantTaskName}."
-            )
-        }
-    }
-
-    tasks.register("build${loaderTaskNamePart}All") {
+    String loaderTaskNamePart = loaderName.replaceAll(/[^A-Za-z0-9]/, '').capitalize()
+    rootProject.tasks.register("build${loaderTaskNamePart}", Exec) {
         group = terrainDiffusionBuildTaskGroup
-        description = "Builds every ${loaderDisplayName} variant."
-        dependsOn loaderVariantTaskNames
-    }
-}
-
-tasks.named('buildCuda') { mustRunAfter rootProject.tasks.named('buildCpu') }
-tasks.named('buildWindows') { mustRunAfter rootProject.tasks.named('buildCuda') }
-['NeoForge'].each { loaderTaskNamePart ->
-    tasks.named("build${loaderTaskNamePart}Cuda") { mustRunAfter rootProject.tasks.named("build${loaderTaskNamePart}Cpu") }
-    tasks.named("build${loaderTaskNamePart}Windows") { mustRunAfter rootProject.tasks.named("build${loaderTaskNamePart}Cuda") }
-}
-
-tasks.register('buildAllVariants') {
-    group = terrainDiffusionBuildTaskGroup
-    description = 'Builds CPU, CUDA, and Windows variants for NeoForge.'
-    dependsOn rootProject.ext.terrainDiffusionLoaderProjects.collect { String loaderName ->
-        String loaderDisplayName = rootProject.ext.terrainDiffusionLoaderDisplayNames[loaderName] ?: loaderName.capitalize()
-        "build${terrainDiffusionCleanTaskName(loaderDisplayName)}All"
+        description = "Builds the universal ${loaderName} jar."
+        workingDir rootProject.projectDir
+        commandLine([terrainDiffusionGradlewExecutable.get(), terrainDiffusionLoaderTaskPath(loaderName)] as List<String>)
     }
 }
 
 tasks.register('buildAll') {
     group = terrainDiffusionBuildTaskGroup
-    description = 'Compatibility alias for buildAllVariants.'
-    dependsOn 'buildAllVariants'
+    description = 'Builds the universal NeoForge jar.'
+    dependsOn rootProject.ext.terrainDiffusionLoaderProjects.collect { String loaderName ->
+        "build${loaderName.replaceAll(/[^A-Za-z0-9]/, '').capitalize()}"
+    }
 }
 
 tasks.register('buildRelease') {
     group = terrainDiffusionBuildTaskGroup
-    description = 'Builds every release jar for NeoForge.'
-    dependsOn 'buildAllVariants'
+    description = 'Builds the universal NeoForge jar.'
+    dependsOn 'buildAll'
 }
 
 tasks.register('collectReleaseJars', Copy) {
     group = terrainDiffusionBuildTaskGroup
-    description = 'Builds every release jar and copies the distributable jars to build/release/<loader>.'
+    description = 'Builds the universal jar and copies it to build/release/<loader>.'
     dependsOn 'buildRelease'
     duplicatesStrategy = DuplicatesStrategy.EXCLUDE
     into layout.buildDirectory.dir('release')
@@ -260,9 +115,7 @@ subprojects { subproject ->
     }
 
     subproject.plugins.withId('multiloader-loader') {
-        String buildVariant = rootProject.ext.terrainDiffusionBuildVariant(subproject)
-        subproject.ext.terrainDiffusionBuildVariant = buildVariant
-        subproject.version = "${rootProject.mod_version}-${buildVariant}+${subproject.minecraft_version}"
+        subproject.version = "${rootProject.mod_version}+${subproject.minecraft_version}"
         subproject.group = rootProject.group
 
         def loaderArchivePrefix = [
@@ -275,58 +128,17 @@ subprojects { subproject ->
         }
 
         subproject.repositories {
-            maven { name = 'TerrainDiffusionLocalDml'; url = uri(rootProject.ext.terrainDiffusionLocalDmlMavenUrl()) }
+            maven { name = 'TerrainDiffusionLocalMaven'; url = uri(rootProject.ext.terrainDiffusionLocalMavenUrl()) }
             mavenCentral()
-            maven { name = 'Fabric'; url = uri('https://maven.fabricmc.net') }
             maven { name = 'NeoForge'; url = uri('https://maven.neoforged.net/releases') }
             maven { name = 'ParchmentMC'; url = uri('https://maven.parchmentmc.org') }
-            flatDir { dirs rootProject.file('libs') }
         }
 
         subproject.dependencies {
             // Compile-time API only; the runtime natives are downloaded on first launch.
             compileOnly "com.microsoft.onnxruntime:onnxruntime:${rootProject.ext.terrainDiffusionOnnxRuntimeVersion}"
         }
-
-        List<String> variantTaskNames = []
-        rootProject.ext.terrainDiffusionBuildVariants.each { String variantKey, Map variant ->
-            String variantTaskName = "build${variant.taskSuffix}"
-            variantTaskNames << variantTaskName
-
-            terrainDiffusionRegisterBuildExec(
-                    subproject,
-                    variantTaskName,
-                    [terrainDiffusionLoaderTaskPath(subproject.name)],
-                    variant,
-                    "Builds the ${subproject.name} ${variant.displayName} jar."
-            )
-
-            if (variant.legacyTaskSuffix && variant.legacyTaskSuffix != variant.taskSuffix) {
-                terrainDiffusionRegisterAlias(
-                        subproject,
-                        "build${variant.legacyTaskSuffix}",
-                        variantTaskName,
-                        "Compatibility alias for build${variant.taskSuffix}."
-                )
-            }
-        }
-
-        subproject.tasks.named('buildCuda') { mustRunAfter subproject.tasks.named('buildCpu') }
-        subproject.tasks.named('buildWindows') { mustRunAfter subproject.tasks.named('buildCuda') }
-
-        subproject.tasks.register('buildAllVariants') {
-            group = terrainDiffusionBuildTaskGroup
-            description = "Builds CPU, CUDA, and Windows variants for ${subproject.name}."
-            dependsOn variantTaskNames
-        }
-
-        subproject.tasks.register('buildAll') {
-            group = terrainDiffusionBuildTaskGroup
-            description = 'Compatibility alias for buildAllVariants.'
-            dependsOn 'buildAllVariants'
-        }
     }
-
 
     subproject.plugins.withId('net.neoforged.moddev') {
         if (subproject.name in rootProject.ext.terrainDiffusionLoaderProjects) {
@@ -335,16 +147,13 @@ subprojects { subproject ->
             // can finish its neoForge { version = ... } configuration first.
             subproject.afterEvaluate {
                 subproject.dependencies {
-                    String buildVariant = subproject.ext.terrainDiffusionBuildVariant
-                    def onnxModule = rootProject.ext.terrainDiffusionOnnxModule(buildVariant)
-                    def onnxNotation = "${onnxModule.group}:${onnxModule.name}:${onnxModule.version}"
-
-                    // Dev runs need the real runtime (natives + API) on the classpath.
-                    add('additionalRuntimeClasspath', onnxNotation)
+                    // Dev runs need a real runtime (natives + API) on the classpath; the
+                    // CPU package keeps the dev setup small and works on any host.
+                    add('additionalRuntimeClasspath', "com.microsoft.onnxruntime:onnxruntime:${rootProject.ext.terrainDiffusionOnnxRuntimeVersion}")
 
                     // Production jars only bundle the slim Java API; the native runtime
-                    // (libonnxruntime / providers, CPU 89 MB / CUDA 551 MB / DML 6.7 MB)
-                    // is downloaded on first launch by RuntimeNativeManager.
+                    // (CPU 89 MB / CUDA 551 MB / DirectML 6.7 MB) is downloaded on first
+                    // launch by RuntimeNativeManager.
                     add('jarJar', "com.microsoft.onnxruntime:onnxruntime-api:${rootProject.ext.terrainDiffusionSlimApiVersion}")
                 }
 

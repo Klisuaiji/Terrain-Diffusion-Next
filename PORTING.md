@@ -54,32 +54,35 @@ gradle.properties       minecraft_version=1.21.1, neoforge_version=21.1.265, jav
 - 保留 Next 的结构相关数据：`minecraft:strongholds` structure_set 覆盖、`is_taiga/is_overworld/is_forest` 生物群系标签、
   `world_preset/normal` 标签
 
-## 4. 运行时依赖（不再内嵌）
+## 4. 运行时依赖（单一通用包，首次启动下载）
 
-模组 jar 里只保留 **113 KB 的 ONNX Runtime Java 接口**（`libs/onnxruntime-api-1.20.0.jar`，
-由官方 `onnxruntime-1.20.0.jar` 去掉 `ai/onnxruntime/native/**` 生成）。原生库在首次启动时下载：
+只构建**一个** NeoForge jar（约 350 KB），里面仅有 113 KB 的 ONNX Runtime Java 接口
+（`libs/onnxruntime-api-1.20.0.jar`，由官方 `onnxruntime-1.20.0.jar` 去掉 `ai/onnxruntime/native/**` 生成）。
+原生库在首次启动时由 `RuntimeNativeManager` 按机器情况自动选择并下载：
 
-| 变体 | 首次启动下载 | 体积 | 来源 |
+| 机器 | 选用的后端 | 下载体积 | 来源 |
 |---|---|---|---|
-| cpu | `onnxruntime-1.20.0.jar`（只解包当前平台的原生库） | 89 MB | Maven Central |
-| cuda | `onnxruntime_gpu-1.20.0.jar`（解包 `libonnxruntime*.so` / `providers_cuda`） | 551 MB | Maven Central |
-| windows | `onnxruntime-dml.jar`（本仓库 `libs/` 的自定义 DirectML 构建） | 6.7 MB | 仓库 raw 地址 |
+| Windows + NVIDIA 驱动 | cuda → 失败再 DirectML / CPU | 551 MB | Maven Central |
+| Windows 其他显卡 | DirectML | 6.7 MB | 本仓库 raw |
+| Linux + NVIDIA 驱动 | cuda → 失败再 CPU | 551 MB | Maven Central |
+| macOS / 其他 | CPU 包（macOS 内含 CoreML） | 89 MB | Maven Central |
 
-流程在 `RuntimeNativeManager` 里：下载 → SHA-256 校验 → 只解出当前平台的原生库 →
-写到 `mods/terrain-diffusion-next/runtime/native-<variant>-<platform>/` → 设置
-`onnxruntime.native.path`，必须在任何 `ai.onnxruntime` 类初始化之前完成（因此挂在
-`PipelineModels` 的后台装载线程最前面）。
+可用 `runtime.backend=cpu|cuda|dml` 强制指定。流程：下载 → SHA-256 校验 → 只解出当前平台
+的原生库 → 写入 `mods/terrain-diffusion-next/runtime/native-<backend>-<platform>/` →
+设置 `onnxruntime.native.path`，这一步必须在任何 `ai.onnxruntime` 类初始化之前完成
+（挂在 `PipelineModels` 后台装载线程最前面）。
 
-模型（2.3 GB）原本就是首次启动从 Hugging Face（`xandergos/terrain-diffusion-30m-onnx`）下载，
-这次保持不变；CUDA 运行库（cuDNN/cuBLAS 等）继续由 `CudaLibraryManager` 从 PyPI 按需下载。
-
-因此三个变体的 jar 都只有 **约 348 KB**（之前分别是 7 MB / 89 MB / 547 MB）。
+`OnnxModel` 会按 CUDA → DirectML → CoreML → CPU 顺序探测，探测到哪个可用就用哪个，
+因此同一份 jar 在不同机器上无需重新打包。模型（2.3 GB）仍从 Hugging Face
+（`xandergos/terrain-diffusion-30m-onnx`）下载；CUDA 运行库（cuDNN/cuBLAS 等）由
+`CudaLibraryManager` 从 PyPI 按需下载。
 
 可配置项：
 
 ```properties
-runtime.maven_mirrors=      # 在 Maven Central 之前尝试的镜像，逗号分隔
-runtime.dml_url=            # 覆盖 DirectML 运行时包地址（Windows 变体）
+runtime.backend=auto       # auto / cpu / cuda / dml
+runtime.maven_mirrors=     # 在 Maven Central 之前尝试的镜像，逗号分隔
+runtime.dml_url=           # 覆盖 DirectML 运行时包地址
 ```
 
 ## 5. 网页探索器已移除

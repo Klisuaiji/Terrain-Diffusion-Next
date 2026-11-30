@@ -17,7 +17,7 @@ neoForge {
 }
 
 repositories {
-    maven { name = 'TerrainDiffusionLocalDml'; url = uri(rootProject.ext.terrainDiffusionLocalDmlMavenUrl()) }
+    maven { name = 'TerrainDiffusionLocalMaven'; url = uri(rootProject.ext.terrainDiffusionLocalMavenUrl()) }
     mavenCentral()
 }
 
@@ -27,7 +27,6 @@ dependencies {
     compileOnly group: 'io.github.llamalad7', name: 'mixinextras-common', version: '0.3.5'
     annotationProcessor group: 'io.github.llamalad7', name: 'mixinextras-common', version: '0.3.5'
     compileOnly "com.microsoft.onnxruntime:onnxruntime:${rootProject.ext.terrainDiffusionOnnxRuntimeVersion}"
-    compileOnly rootProject.ext.terrainDiffusionOnnxNotation('windows')
 }
 
 sourceSets {

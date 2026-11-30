@@ -14,7 +14,6 @@ public final class TerrainDiffusionConfig {
     private static final String FILE_NAME = "terrain-diffusion-next.properties";
     private static final String RESOURCE_PATH = "/" + FILE_NAME;
     private static final Properties PROPERTIES = new Properties();
-    private static final String BUILD_VARIANT = readBuildVariant();
     private static final boolean DEFAULT_OFFLOAD_MODELS = true;
     private static final boolean DEFAULT_VALIDATE_MODEL = true;
     private static final int DEFAULT_TILE_SIZE = 256;
@@ -32,13 +31,17 @@ public final class TerrainDiffusionConfig {
 
     /** Inference device: "cpu", "gpu", or "auto" (try GPU then fall back to CPU). */
     public static String inferenceDevice() {
-        String device = readString("inference.device", "gpu");
-        // On the CPU build "gpu" is meaningless (no dedicated GPU provider), so treat it as "auto":
-        // tries CoreML on macOS, falls back to CPU elsewhere.
-        if ("cpu".equals(BUILD_VARIANT)) {
-            return "auto";
-        }
-        return device;
+        return readString("inference.device", "gpu");
+    }
+
+    /**
+     * Which ONNX Runtime backend the universal jar should install at first launch:
+     * "auto" (CUDA when an NVIDIA driver is present, DirectML on Windows, CPU elsewhere),
+     * or one of "cpu", "cuda", "dml" to force a specific one.
+     */
+    public static String runtimeBackend() {
+        String backend = readString("runtime.backend", "auto").trim().toLowerCase(java.util.Locale.ROOT);
+        return backend.isEmpty() ? "auto" : backend;
     }
 
     /** Whether to offload inactive models from VRAM between pipeline stages. */
@@ -434,15 +437,5 @@ public final class TerrainDiffusionConfig {
         return (value & (value - 1)) == 0;
     }
 
-    private static String readBuildVariant() {
-        try (InputStream in = TerrainDiffusionConfig.class.getResourceAsStream("/build-variant.properties")) {
-            if (in == null) return "unknown";
-            Properties props = new Properties();
-            props.load(in);
-            return props.getProperty("build.variant", "unknown");
-        } catch (IOException e) {
-            return "unknown";
-        }
-    }
 
 }

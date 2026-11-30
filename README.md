@@ -13,19 +13,18 @@ This is a Minecraft multiplateform mod integrating [Terrain Diffusion](https://g
 
 ## Which version should I use?
 
-Three builds are available on the [Releases](https://github.com/xandergos/terrain-diffusion-mc/releases) page:
+There is **one universal jar**. It picks the ONNX Runtime backend on the first launch:
 
-**The CPU build is slow unless you are on MacOS.**
+| Your machine | Backend installed automatically |
+|---|---|
+| Windows with an NVIDIA driver | CUDA (falls back to DirectML / CPU) |
+| Windows with any other GPU | DirectML |
+| Linux with an NVIDIA driver | CUDA (falls back to CPU) |
+| macOS (Intel or Apple Silicon) | CPU package, which uses CoreML |
+| Anything else | CPU |
 
-| Build                     | Supports                    | Setup required                          |
-|---------------------------| --------------------------- | --------------------------------------- |
-| **Windows** (recommended) | Windows with any modern GPU | None                                    |
-| **CUDA**                  | NVIDIA GPUs                 | [CUDA + cuDNN install](CUDA_INSTALL.md) |
-| **CPU**                   | Everything else             | None                                    |
-
-> **Mac users:** the CPU build automatically uses CoreML for hardware acceleration on Apple Silicon. No extra setup is needed.
-
-Use the `-cuda` build only if you are on Linux, or have an NVIDIA GPU and prefer CUDA (may improve performance).
+Override it with `runtime.backend=cpu|cuda|dml` in the config file if the automatic choice is wrong.
+The runtime is downloaded once (CPU 89 MB / CUDA 551 MB / DirectML 6.7 MB), so the jar itself stays ~350 KB.
 
 ## Requirements
 
@@ -38,10 +37,9 @@ One of the following:
 
 ## Usage
 
-**If using CUDA build:** First see [CUDA_INSTALL.md](CUDA_INSTALL.md).
-
-1. Download the mod jar from [Releases](https://github.com/xandergos/terrain-diffusion-mc/releases) for your Minecraft version and place it in your Minecraft `mods/` folder. Make sure the Minecraft version matches.
-2. Launch Minecraft, at least once online to download the models (~2.5GB).
+1. Download the mod jar and place it in your Minecraft `mods/` folder. Make sure the Minecraft version matches.
+2. Launch Minecraft, at least once online: the model files (~2.5GB) come from Hugging Face and the ONNX Runtime natives are fetched from Maven Central (or the repository for the DirectML build) into `mods/terrain-diffusion-next/runtime/`. Both downloads happen only once.
+   CUDA users on Linux should also read [CUDA_INSTALL.md](CUDA_INSTALL.md) — the CUDA runtime libraries are downloaded from PyPI automatically, but the NVIDIA driver itself must be installed.
 3. Create a world, and select the **Terrain Diffusion** world type. Click **Customize** to set the `World Scale` (see [Per-world settings](#per-world-settings) below).
 4. The mod will search for a land spawn point near the world origin automatically. If the area around (0, 0) is entirely ocean, it may take a moment to find land.
 5. Use `/td-preload <radius>` if you want to generate a radius of chunks around you before exploring.
@@ -56,9 +54,8 @@ Edit `config/terrain-diffusion-mc.properties` (created automatically on first la
 # Terrain Diffusion MC configuration
 
 # Inference device: "cpu", "gpu", or "auto" (try GPU first then fall back to CPU).
-# "gpu" uses DirectML on the -windows build, or CUDA on the -cuda build.
-# GPU builds default to "gpu" so startup fails loudly if no GPU is detected.
-# CPU build defaults to "auto": uses CoreML on macOS, otherwise CPU.
+# The universal jar installs CUDA / DirectML / CPU at first launch as appropriate, and
+# "gpu" uses whichever provider that runtime actually offers.
 inference.device=gpu
 
 # Offload inactive models from VRAM between pipeline stages.
@@ -71,9 +68,12 @@ inference.offload_models=true
 validate_model=true
 
 # ONNX Runtime native libraries are downloaded on first launch (not bundled in the jar).
+# Backend: "auto" (CUDA if an NVIDIA driver is present, DirectML on Windows, CPU otherwise),
+# or "cpu" / "cuda" / "dml" to force one.
+runtime.backend=auto
 # Extra Maven mirrors tried before Maven Central, comma separated base URLs.
 runtime.maven_mirrors=
-# Optional override for the DirectML runtime archive URL (Windows build only).
+# Optional override for the DirectML runtime archive URL.
 runtime.dml_url=
 
 # Spawn search: coarse-pixel region sizes for finding a land spawn near (0, 0).
@@ -117,54 +117,19 @@ Terrain Diffusion's models take up about 2.5GB of RAM, so make sure to allocate 
 
 An internet connection is required during the build to fetch the pinned model manifest metadata from Hugging Face.
 
-The `-windows` build requires `libs/onnxruntime-dml.jar`, which is provided as part of the repo. See [Building onnxruntime with DirectML](#building-onnxruntime-with-directml) to build from source.
+There is a single build variant; the DirectML runtime used by Windows is downloaded at play time, so `libs/onnxruntime-dml.jar` is only needed if you want to re-host that archive yourself.
 
 ### Build task layout
 
-Use `Windows` in commands when you want the DirectML build. The old `Dml` task names still work as aliases, but the readable names are preferred.
-
 | What you want | Command |
 |---------------|---------|
-| NeoForge, Windows/DirectML | `./gradlew buildWindows` |
-| NeoForge, CUDA | `./gradlew buildCuda` |
-| NeoForge, CPU/CoreML | `./gradlew buildCpu` |
-| Every loader and every variant | `./gradlew buildRelease` |
-| Every loader/variant, copied into `build/release/` | `./gradlew collectReleaseJars` |
-| NeoForge only, Windows/DirectML | `./gradlew buildNeoForgeWindows` |
-| NeoForge only, CUDA | `./gradlew buildNeoForgeCuda` |
-| NeoForge only, CPU/CoreML | `./gradlew buildNeoForgeCpu` |
-| Every NeoForge variant | `./gradlew buildNeoForgeAll` |
+| NeoForge jar | `./gradlew build` or `./gradlew buildNeoForge` |
+| Build + copy into `build/release/neoforge/` | `./gradlew collectReleaseJars` |
 
-Equivalent direct Gradle property calls still work:
+Final jar:
 
 ```
-./gradlew build -PuseDml=true
-./gradlew build -PuseCuda=true
-./gradlew build -PuseCpu=true
-./gradlew :neoforge:build -PuseDml=true
-```
-
-Compatibility aliases kept for existing scripts:
-
-```
-./gradlew buildDml
-./gradlew buildNeoForgeWindows
-./gradlew buildNeoForgeDml
-./gradlew buildAll
-```
-
-Final jars are written under each loader module:
-
-```
-fabric/build/libs/
-neoforge/build/libs/
-```
-
-For release packaging, use `./gradlew collectReleaseJars`. It copies the distributable jars into:
-
-```
-build/release/fabric/
-build/release/neoforge/
+neoforge/build/libs/NeoForge-terrain-diffusion-next-<version>+1.21.1.jar
 ```
 
 ### Building onnxruntime with DirectML

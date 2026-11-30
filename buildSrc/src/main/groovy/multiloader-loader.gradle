@@ -21,12 +21,6 @@ if (project.name != 'fabric') {
     }
 }
 
-def terrainDiffusionBuildVariant = {
-    return project.ext.has('terrainDiffusionBuildVariant')
-            ? project.ext.terrainDiffusionBuildVariant
-            : rootProject.ext.terrainDiffusionBuildVariant(project)
-}
-
 def modelRepositorySlug = 'xandergos/terrain-diffusion-30m-onnx'
 def modelRepositoryRevision = 'ad2df557eca5645f588766101cf3bc3682455c3e'
 def generatedManifestFile = layout.buildDirectory.file('generated/model-assets/model-assets-manifest.json')
@@ -98,12 +92,8 @@ tasks.register('generateModelAssetManifest') {
 
 processResources {
     dependsOn tasks.named('generateModelAssetManifest')
-    inputs.property('terrain_diffusion_build_variant', terrainDiffusionBuildVariant())
     from(generatedManifestFile) {
         into ''
-    }
-    filesMatching('build-variant.properties') {
-        expand 'build_variant': terrainDiffusionBuildVariant()
     }
 }
 
