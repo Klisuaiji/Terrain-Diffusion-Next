@@ -37,6 +37,9 @@ public final class PipelineModels implements AutoCloseable {
         loadDone = new CountDownLatch(1);
         Thread t = new Thread(() -> {
             try {
+                // Download/install the ONNX Runtime native libraries before any
+                // ai.onnxruntime class is touched (property must be set first).
+                RuntimeNativeManager.ensureNativesReady();
                 LOG.info("Loading terrain-diffusion ML models (background)...");
                 long start = System.currentTimeMillis();
                 INSTANCE = new PipelineModels();

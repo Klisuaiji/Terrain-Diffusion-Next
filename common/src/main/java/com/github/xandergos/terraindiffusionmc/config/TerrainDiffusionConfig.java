@@ -17,7 +17,6 @@ public final class TerrainDiffusionConfig {
     private static final String BUILD_VARIANT = readBuildVariant();
     private static final boolean DEFAULT_OFFLOAD_MODELS = true;
     private static final boolean DEFAULT_VALIDATE_MODEL = true;
-    private static final int DEFAULT_EXPLORER_PORT = 19801;
     private static final int DEFAULT_TILE_SIZE = 256;
 
     static {
@@ -55,9 +54,21 @@ public final class TerrainDiffusionConfig {
         return readBoolean("inference.fallback_cpu", true);
     }
 
-    /** TCP port for the local terrain explorer HTTP server. */
-    public static int explorerPort() {
-        return readInt("explorer.port", DEFAULT_EXPLORER_PORT);
+    /**
+     * Optional override for the DirectML runtime archive URL. The Windows build downloads
+     * the custom DirectML ONNX Runtime at first launch; point this to a mirror if the
+     * default GitHub raw URL is slow.
+     */
+    public static String runtimeDmlUrl() {
+        return readString("runtime.dml_url", "");
+    }
+
+    /**
+     * Additional Maven mirrors (comma separated base URLs) tried before Maven Central
+     * when downloading the CPU/CUDA ONNX Runtime archives.
+     */
+    public static String runtimeMavenMirrors() {
+        return readString("runtime.maven_mirrors", "");
     }
 
     /** Whether to validate SHA-256 for pre-existing local model files before use. */
@@ -304,7 +315,7 @@ public final class TerrainDiffusionConfig {
         return readFloat("biome.noise_strength", 1f);
     }
 
-    /** Explorer A/B: override biome.noise_strength for the current session (null restores config value). */
+    /** Session A/B override of biome.noise_strength (null restores the configured value). */
     public static void setBiomeNoiseStrengthOverride(Float value) {
         BIOME_NOISE_STRENGTH_OVERRIDE = value;
     }

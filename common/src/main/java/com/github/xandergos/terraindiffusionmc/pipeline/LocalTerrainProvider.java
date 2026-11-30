@@ -60,7 +60,7 @@ public final class LocalTerrainProvider {
         }
     }
 
-    /** Explorer detail data: elevation, climate, biome ids and river/wonder overlay masks. */
+    /** Detail data: elevation, climate, biome ids and river/wonder overlay masks. */
     public static final class PipelineData {
         public final float[] elev;
         public final float[] climate;
@@ -145,7 +145,7 @@ public final class LocalTerrainProvider {
     }
 
     // =========================================================================
-    // Explorer API — all pipeline calls routed through INFERENCE_EXECUTOR
+    // Read-only API — all pipeline calls routed through INFERENCE_EXECUTOR
     // =========================================================================
 
     /** Returns the current world seed used by the pipeline. */
@@ -278,7 +278,7 @@ public final class LocalTerrainProvider {
      * Change the world seed used by the pipeline and clear all caches.
      * Note: this also affects terrain generation for new Minecraft chunks.
      */
-    public static void changeSeedFromExplorer(long newSeed) throws Exception {
+    public static void changeSeed(long newSeed) throws Exception {
         submitToInferenceThread(() -> {
             LocalTerrainProvider provider = getInstance();
             provider.pipeline.setSeed(newSeed);

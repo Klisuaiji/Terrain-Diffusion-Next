@@ -1,6 +1,5 @@
 package com.github.xandergos.terraindiffusionmc;
 
-import com.github.xandergos.terraindiffusionmc.explorer.ExplorerServer;
 import com.github.xandergos.terraindiffusionmc.pipeline.LocalTerrainProvider;
 import com.github.xandergos.terraindiffusionmc.platform.PlatformPaths;
 import com.github.xandergos.terraindiffusionmc.pipeline.ModelAssetManager;
@@ -102,34 +101,16 @@ public final class TerrainDiffusionLifecycle {
      * Called by each loader when the server is stopping.
      */
     public static void onServerStopping() {
-        ExplorerServer.stop();
+        // no long-lived services to stop
     }
 
     /**
      * Registers common server commands on the loader-provided command dispatcher.
      */
     public static void registerCommands(CommandDispatcher<CommandSourceStack> dispatcher) {
-        dispatcher.register(Commands.literal("td-explore").executes(TerrainDiffusionLifecycle::executeExplore));
         dispatcher.register(Commands.literal("td-preload")
                 .then(Commands.argument("radius", StringArgumentType.word())
                         .executes(TerrainDiffusionLifecycle::executePreload)));
-    }
-
-    private static int executeExplore(CommandContext<CommandSourceStack> ctx) {
-        try {
-            int port = ExplorerServer.startIfNotRunning();
-            String url = "http://localhost:" + port;
-            MutableComponent link = Component.literal(url)
-                    .withStyle(s -> s.withClickEvent(new ClickEvent(ClickEvent.Action.OPEN_URL, url))
-                            .withUnderlined(true));
-            ctx.getSource().sendSuccess(
-                    () -> Component.literal("Terrain Explorer: ").append(link),
-                    false);
-        } catch (Exception e) {
-            LOG.error("Failed to start terrain explorer", e);
-            ctx.getSource().sendFailure(Component.literal("Failed to start terrain explorer: " + e.getMessage()));
-        }
-        return 1;
     }
 
     /**

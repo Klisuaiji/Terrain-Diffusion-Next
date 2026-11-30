@@ -43,13 +43,10 @@ One of the following:
 1. Download the mod jar from [Releases](https://github.com/xandergos/terrain-diffusion-mc/releases) for your Minecraft version and place it in your Minecraft `mods/` folder. Make sure the Minecraft version matches.
 2. Launch Minecraft, at least once online to download the models (~2.5GB).
 3. Create a world, and select the **Terrain Diffusion** world type. Click **Customize** to set the `World Scale` (see [Per-world settings](#per-world-settings) below).
-4. The mod will search for a land spawn point near the world origin automatically. If the area around (0, 0) is entirely ocean, it may take a moment to find land. Use `/td-explore` (see below) to scout the world further.
+4. The mod will search for a land spawn point near the world origin automatically. If the area around (0, 0) is entirely ocean, it may take a moment to find land.
+5. Use `/td-preload <radius>` if you want to generate a radius of chunks around you before exploring.
 
-## Exploring the World
-
-The mod includes a built-in terrain explorer web UI. Run the `/td-explore` command in-game; it will print a clickable link (e.g. `http://localhost:19801`) that opens an interactive map in your browser. Click the map on the left to open a "detailed view". Click the detailed view to get coordinates in the bottom left. You can also filter for certain climates.
-
-Use the explorer to scout continents, mountains, islands, and other interesting terrain before venturing out in Minecraft.
+> This build no longer ships the browser based terrain explorer (`/td-explore`); only the world generation mod itself is included.
 
 ## Configuration
 
@@ -73,8 +70,11 @@ inference.offload_models=true
 # Set to false if you want to provide custom models/config files without hash checks.
 validate_model=true
 
-# Port for the local terrain explorer web UI (/td-explore).
-explorer.port=19801
+# ONNX Runtime native libraries are downloaded on first launch (not bundled in the jar).
+# Extra Maven mirrors tried before Maven Central, comma separated base URLs.
+runtime.maven_mirrors=
+# Optional override for the DirectML runtime archive URL (Windows build only).
+runtime.dml_url=
 
 # Spawn search: coarse-pixel region sizes for finding a land spawn near (0, 0).
 # Starts at initial_size x initial_size and expands by 8 each step up to max_size x max_size.

@@ -54,18 +54,41 @@ gradle.properties       minecraft_version=1.21.1, neoforge_version=21.1.265, jav
 - 保留 Next 的结构相关数据：`minecraft:strongholds` structure_set 覆盖、`is_taiga/is_overworld/is_forest` 生物群系标签、
   `world_preset/normal` 标签
 
-## 4. 依赖
+## 4. 运行时依赖（不再内嵌）
 
-| 变体 | 运行时依赖 | 说明 |
-|---|---|---|
-| windows | `libs/onnxruntime-dml.jar`（jarJar 内嵌） | DirectML，Windows 显卡 |
-| cpu | `com.microsoft.onnxruntime:onnxruntime:1.20.0`（jarJar 内嵌） | 全平台；macOS 走 CoreML |
-| cuda | `com.microsoft.onnxruntime:onnxruntime_gpu:1.20.0`（剥离 win-x64 natives） | Linux + NVIDIA |
+模组 jar 里只保留 **113 KB 的 ONNX Runtime Java 接口**（`libs/onnxruntime-api-1.20.0.jar`，
+由官方 `onnxruntime-1.20.0.jar` 去掉 `ai/onnxruntime/native/**` 生成）。原生库在首次启动时下载：
 
-编译期 common 只依赖 CPU 版 ONNX Runtime（三个变体的 Java API 相同），避免拉取 720 MB 的 GPU jar；
-Windows 变体的 DML jar 通过本地 maven 桥接从 `libs/` 解析。
+| 变体 | 首次启动下载 | 体积 | 来源 |
+|---|---|---|---|
+| cpu | `onnxruntime-1.20.0.jar`（只解包当前平台的原生库） | 89 MB | Maven Central |
+| cuda | `onnxruntime_gpu-1.20.0.jar`（解包 `libonnxruntime*.so` / `providers_cuda`） | 551 MB | Maven Central |
+| windows | `onnxruntime-dml.jar`（本仓库 `libs/` 的自定义 DirectML 构建） | 6.7 MB | 仓库 raw 地址 |
 
-## 5. 构建与验证
+流程在 `RuntimeNativeManager` 里：下载 → SHA-256 校验 → 只解出当前平台的原生库 →
+写到 `mods/terrain-diffusion-next/runtime/native-<variant>-<platform>/` → 设置
+`onnxruntime.native.path`，必须在任何 `ai.onnxruntime` 类初始化之前完成（因此挂在
+`PipelineModels` 的后台装载线程最前面）。
+
+模型（2.3 GB）原本就是首次启动从 Hugging Face（`xandergos/terrain-diffusion-30m-onnx`）下载，
+这次保持不变；CUDA 运行库（cuDNN/cuBLAS 等）继续由 `CudaLibraryManager` 从 PyPI 按需下载。
+
+因此三个变体的 jar 都只有 **约 348 KB**（之前分别是 7 MB / 89 MB / 547 MB）。
+
+可配置项：
+
+```properties
+runtime.maven_mirrors=      # 在 Maven Central 之前尝试的镜像，逗号分隔
+runtime.dml_url=            # 覆盖 DirectML 运行时包地址（Windows 变体）
+```
+
+## 5. 网页探索器已移除
+
+原 Next 自带 `/td-explore` 浏览器地图（`ExplorerServer` + `assets/.../explorer/index.html`），
+本分支按“仅保留模组本体”的要求整体删除：包、HTML、命令注册、`explorer.port` 配置项都已去掉。
+`/td-preload <radius>` 保留，用来在后台预生成一圈区块。
+
+## 6. 构建与验证
 
 ```bash
 # 默认（windows/DirectML）
@@ -86,7 +109,7 @@ Windows 变体的 DML jar 通过本地 maven 桥接从 `libs/` 解析。
   加载 2.3 GB ONNX 模型会触发 OOM（`onnxruntime-dml.jar` 也只含 Windows natives）。
   在有 GPU 的机器上用 windows 或 cuda 变体即可验证地形生成与「Customize → World Scale」界面。
 
-## 6. 已知差异 / 注意
+## 7. 已知差异 / 注意
 
 - 仅 NeoForge；如需 Fabric 1.21.1，可把 `common/` 接到 Fabric 模块（原上游分支的 `fabric/` 可作模板）。
 - `tile_size`、`worldgen.skip_initial_chunk_preload`、河流/台地/奇观等配置项沿用 Next 的

@@ -46,6 +46,35 @@ ext {
         return module
     }
 
+    terrainDiffusionSlimApiVersion = '1.20.0'
+
+    terrainDiffusionPrepareSlimOnnxApiMavenArtifact = { ->
+        File sourceJar = rootProject.file('libs/onnxruntime-api-' + rootProject.ext.terrainDiffusionSlimApiVersion + '.jar')
+        if (!sourceJar.exists()) {
+            throw new GradleException("Missing slim ONNX Runtime API jar: ${sourceJar}. It contains only the ai.onnxruntime Java API classes used at compile time; regenerate it from the Maven onnxruntime jar.")
+        }
+
+        def module = [group: 'com.microsoft.onnxruntime', name: 'onnxruntime-api', version: rootProject.ext.terrainDiffusionSlimApiVersion]
+        File moduleDir = new File(rootProject.ext.terrainDiffusionLocalDmlMavenRepo, "${module.group.replace('.', '/')}/${module.name}/${module.version}")
+        File targetJar = new File(moduleDir, "${module.name}-${module.version}.jar")
+        File targetPom = new File(moduleDir, "${module.name}-${module.version}.pom")
+
+        moduleDir.mkdirs()
+        if (!targetJar.exists() || targetJar.length() != sourceJar.length() || targetJar.lastModified() < sourceJar.lastModified()) {
+            targetJar.bytes = sourceJar.bytes
+        }
+        targetPom.text = """<?xml version=\"1.0\" encoding=\"UTF-8\"?>
+<project xmlns=\"http://maven.apache.org/POM/4.0.0\" xmlns:xsi=\"http://www.w3.org/2001/XMLSchema-instance\" xsi:schemaLocation=\"http://maven.apache.org/POM/4.0.0 https://maven.apache.org/xsd/maven-4.0.0.xsd\">
+  <modelVersion>4.0.0</modelVersion>
+  <groupId>${module.group}</groupId>
+  <artifactId>${module.name}</artifactId>
+  <version>${module.version}</version>
+  <name>ONNX Runtime Java API (slim, no natives)</name>
+</project>
+"""
+        return module
+    }
+
     terrainDiffusionPropertyEnabled = { Project targetProject, String propertyName ->
         def value = targetProject.findProperty(propertyName) ?: rootProject.findProperty(propertyName)
         return value?.toString()?.equalsIgnoreCase('true') ?: false
@@ -84,6 +113,7 @@ ext {
 
     terrainDiffusionLocalDmlMavenUrl = { ->
         rootProject.ext.terrainDiffusionPrepareLocalDmlMavenArtifact()
+        rootProject.ext.terrainDiffusionPrepareSlimOnnxApiMavenArtifact()
         return rootProject.ext.terrainDiffusionLocalDmlMavenRepo
     }
 }
@@ -254,7 +284,8 @@ subprojects { subproject ->
         }
 
         subproject.dependencies {
-            implementation rootProject.ext.terrainDiffusionOnnxNotation(buildVariant)
+            // Compile-time API only; the runtime natives are downloaded on first launch.
+            compileOnly "com.microsoft.onnxruntime:onnxruntime:${rootProject.ext.terrainDiffusionOnnxRuntimeVersion}"
         }
 
         List<String> variantTaskNames = []
@@ -308,17 +339,13 @@ subprojects { subproject ->
                     def onnxModule = rootProject.ext.terrainDiffusionOnnxModule(buildVariant)
                     def onnxNotation = "${onnxModule.group}:${onnxModule.name}:${onnxModule.version}"
 
-                    // Needed by NeoForge 1.21.1 development runs. Jar-in-Jar handles
-                    // production packaging but dev runs on 1.21.8 and below also need
-                    // non-Minecraft libraries on additionalRuntimeClasspath.
+                    // Dev runs need the real runtime (natives + API) on the classpath.
                     add('additionalRuntimeClasspath', onnxNotation)
 
-                    jarJar(implementation("${onnxModule.group}:${onnxModule.name}")) {
-                        version {
-                            strictly "[${onnxModule.version}]"
-                            prefer onnxModule.version
-                        }
-                    }
+                    // Production jars only bundle the slim Java API; the native runtime
+                    // (libonnxruntime / providers, CPU 89 MB / CUDA 551 MB / DML 6.7 MB)
+                    // is downloaded on first launch by RuntimeNativeManager.
+                    add('jarJar', "com.microsoft.onnxruntime:onnxruntime-api:${rootProject.ext.terrainDiffusionSlimApiVersion}")
                 }
 
                 subproject.tasks.named('build') {

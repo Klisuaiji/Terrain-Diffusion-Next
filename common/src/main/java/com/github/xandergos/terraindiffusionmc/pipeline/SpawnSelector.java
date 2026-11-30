@@ -25,7 +25,7 @@ public final class SpawnSelector {
      */
     private static final int COARSE_TO_NATIVE = 32 * WorldPipelineModelConfig.latentCompression();
 
-    /** Last spawn found (cached for the explorer's /api/spawn; recomputed on seed change). */
+    /** Last spawn found (cached so repeated queries do not recompute the coarse map). */
     private static volatile BlockPos cachedSpawn = null;
 
     private SpawnSelector() {}
